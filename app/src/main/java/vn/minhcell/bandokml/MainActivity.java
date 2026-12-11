@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -40,6 +41,9 @@ import org.osmdroid.tileprovider.MapTileProviderBasic;
 import org.osmdroid.tileprovider.modules.IArchiveFile;
 import org.osmdroid.tileprovider.modules.OfflineTileProvider;
 import org.osmdroid.tileprovider.tilesource.FileBasedTileSource;
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase;
+import org.osmdroid.util.MapTileIndex;
+import org.osmdroid.views.overlay.TilesOverlay;
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
 import org.osmdroid.tileprovider.util.SimpleRegisterReceiver;
 import org.osmdroid.util.BoundingBox;
@@ -102,6 +106,24 @@ public class MainActivity extends Activity {
     private final ArrayList<KmlParser.Placemark> allPms = new ArrayList<>();
     private final ArrayList<String> searchIdx = new ArrayList<>();
     private final ArrayList<Shape> shapes = new ArrayList<>();
+
+    private final ArrayList<TilesOverlay> labelOvs = new ArrayList<>();
+
+    /** Nguồn ảnh Esri (thứ tự z/y/x). */
+    static class EsriSource extends OnlineTileSourceBase {
+        EsriSource(String name, String service, int maxZ, String ext) {
+            super(name, 0, maxZ, 256, ext,
+                    new String[]{"https://server.arcgisonline.com/ArcGIS/rest/services/" + service + "/MapServer/tile/"},
+                    "© Esri, Maxar, Earthstar Geographics");
+        }
+
+        @Override
+        public String getTileURLString(long idx) {
+            return getBaseUrl() + MapTileIndex.getZoom(idx) + "/" + MapTileIndex.getY(idx) + "/" + MapTileIndex.getX(idx);
+        }
+    }
+
+    private static final EsriSource ESRI_IMG = new EsriSource("EsriVeTinh", "World_Imagery", 19, ".jpg");
 
     private boolean restoring = false;
     private Uri pendingUri = null;
@@ -172,6 +194,14 @@ public class MainActivity extends Activity {
         fab.addView(roundBtn(android.R.drawable.ic_menu_zoom, "Xem toàn bộ", new View.OnClickListener() {
             public void onClick(View v) { zoomAll(); }
         }));
+        fab.addView(roundBtn(android.R.drawable.ic_menu_mapmode, "Đổi vệ tinh / bản đồ", new View.OnClickListener() {
+            public void onClick(View v) {
+                String cur = prefs.getString("base", "sat");
+                String nb = (cur.equals("sat") || cur.equals("satonly")) ? "osm" : "sat";
+                applyBase(nb);
+                toast(nb.equals("sat") ? "Nền: Vệ tinh" : "Nền: Bản đồ đường");
+            }
+        }));
         fab.addView(roundBtn(android.R.drawable.ic_menu_search, "Tìm kiếm", new View.OnClickListener() {
             public void onClick(View v) { showSearch(); }
         }));
@@ -188,7 +218,10 @@ public class MainActivity extends Activity {
         map.getController().setZoom(z);
         map.getController().setCenter(new GeoPoint(lat, lon));
 
-        applyBase(prefs.getString("base", "osm"));
+        if (!prefs.getBoolean("sat_v2", false)) {
+            prefs.edit().putBoolean("sat_v2", true).putString("base", "sat").apply();
+        }
+        applyBase(prefs.getString("base", "sat"));
         updateStatus();
         restore();
         handleIntent(getIntent());
@@ -259,7 +292,7 @@ public class MainActivity extends Activity {
                         .setMessage("Mở file KML/KMZ (kết quả đo sóng, file trạm của nhà mạng...) và hiển thị điểm, đường đo, vùng phủ lên bản đồ.\n\n"
                                 + "• Bấm vào file .kml/.kmz trong trình quản lý file để mở thẳng bằng app.\n"
                                 + "• Chạm vào điểm/đường/vùng để xem thông tin (CGI, LAC, cell...).\n"
-                                + "• Bản đồ nền OSM cần mạng; vùng đã xem được lưu lại để xem khi mất mạng. Có thể nạp file bản đồ offline (.mbtiles/.sqlite/.zip/.gemf).")
+                                + "• Bản đồ nền vệ tinh/OSM cần mạng; vùng đã xem được lưu lại để xem khi mất mạng. Có thể nạp file bản đồ offline (.mbtiles/.sqlite/.zip/.gemf).")
                         .setPositiveButton("Đóng", null).show();
                 return true;
         }
@@ -529,8 +562,9 @@ public class MainActivity extends Activity {
             visible[i] = o == null || o;
             counts[i] = cnt.get(i);
         }
-        ovs.addAll(0, lineOvs);
-        ovs.addAll(0, polyOvs);
+        int k = Math.min(labelOvs.size(), ovs.size());
+        ovs.addAll(k, lineOvs);
+        ovs.addAll(k, polyOvs);
         ptsOverlay.setData(items, visible);
         applyVisibility();
         lastCounts = new int[]{nPts, nLines, nPolys};
@@ -813,9 +847,10 @@ public class MainActivity extends Activity {
     // ================= Bản đồ nền =================
 
     private void showBaseMenu() {
-        String cur = prefs.getString("base", "osm");
-        final String[] keys = {"osm", "topo", "offline", "none"};
-        String[] names = {"OpenStreetMap (cần mạng, tự lưu vùng đã xem)", "Bản đồ địa hình OpenTopoMap (cần mạng)",
+        String cur = prefs.getString("base", "sat");
+        final String[] keys = {"sat", "satonly", "osm", "topo", "offline", "none"};
+        String[] names = {"Vệ tinh + tên đường, địa danh (cần mạng)", "Vệ tinh (chỉ ảnh, cần mạng)",
+                "Bản đồ đường OpenStreetMap (cần mạng)", "Bản đồ địa hình OpenTopoMap (cần mạng)",
                 "Bản đồ offline từ file (.mbtiles/.sqlite/.zip/.gemf)", "Không dùng nền (chỉ hiện dữ liệu)"};
         int sel = Arrays.asList(keys).indexOf(cur);
         new AlertDialog.Builder(this).setTitle("Bản đồ nền")
@@ -847,14 +882,39 @@ public class MainActivity extends Activity {
         if (!(map.getTileProvider() instanceof MapTileProviderBasic)) {
             map.setTileProvider(new MapTileProviderBasic(getApplicationContext()));
         }
-        map.setTileSource("topo".equals(b) ? TileSourceFactory.OpenTopo : TileSourceFactory.MAPNIK);
+        boolean sat = "sat".equals(b) || "satonly".equals(b);
+        map.setTileSource(sat ? ESRI_IMG : ("topo".equals(b) ? TileSourceFactory.OpenTopo : TileSourceFactory.MAPNIK));
+        setLabels("sat".equals(b));
         map.getOverlayManager().getTilesOverlay().setEnabled(!"none".equals(b));
+        map.invalidate();
+    }
+
+    /** Lớp tên đường + địa danh phủ lên ảnh vệ tinh. */
+    private void setLabels(boolean on) {
+        for (TilesOverlay t : labelOvs) {
+            map.getOverlays().remove(t);
+            t.onDetach(map);
+        }
+        labelOvs.clear();
+        if (!on) return;
+        String[] svcs = {"Reference/World_Transportation", "Reference/World_Boundaries_and_Places"};
+        for (int i = 0; i < svcs.length; i++) {
+            MapTileProviderBasic p = new MapTileProviderBasic(getApplicationContext(),
+                    new EsriSource("EsriNhan" + i, svcs[i], 19, ".png"));
+            p.getTileRequestCompleteHandlers().add(map.getTileRequestCompleteHandler());
+            TilesOverlay t = new TilesOverlay(p, getApplicationContext());
+            t.setLoadingBackgroundColor(Color.TRANSPARENT);
+            t.setLoadingLineColor(Color.TRANSPARENT);
+            map.getOverlays().add(i, t);
+            labelOvs.add(t);
+        }
         map.invalidate();
     }
 
     private boolean setOffline(File f) {
         try {
             OfflineTileProvider prov = new OfflineTileProvider(new SimpleRegisterReceiver(getApplicationContext()), new File[]{f});
+            setLabels(false);
             map.setTileProvider(prov);
             String src = null;
             IArchiveFile[] arcs = prov.getArchives();
