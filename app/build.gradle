@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+def runNo = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace 'vn.minhcell.bandokml'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "vn.minhcell.bandokml"
+        minSdk 21
+        targetSdk 34
+        versionCode runNo
+        versionName "1.0." + runNo
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('bandokml.jks')
+            storePassword 'bandokml123'
+            keyAlias 'bandokml'
+            keyPassword 'bandokml123'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+}
+
+dependencies {
+    implementation 'org.osmdroid:osmdroid-android:6.1.18'
+}

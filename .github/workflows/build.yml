@@ -1,0 +1,57 @@
+name: Build APK
+
+# Mỗi lần sửa code: build APK và đưa vào link tải cố định
+#   https://github.com/OWNER/REPO/releases/download/tai-ve/BANDOKML.apk
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+
+      - name: Build APK
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace assembleRelease 2>&1 | tee build.log
+
+      - name: Báo lỗi build
+        if: failure()
+        run: |
+          grep -E "\.java:[0-9]+: error:|error: |e: " build.log | head -8 | sed 's/^/::error::/' || true
+          awk '/What went wrong/{f=1;n=0} f&&n<8{printf "%s | ", $0; n++}' build.log | head -c 3000 | sed 's/^/::error::/'
+          echo
+
+      - name: Phát hành "tai-ve"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk BANDOKML.apk
+          R="$GITHUB_REPOSITORY"
+          NOTES="Bản Đồ KML – bản mới nhất (build #${GITHUB_RUN_NUMBER}, $(TZ=Asia/Ho_Chi_Minh date '+%d/%m/%Y %H:%M')). Link cố định: https://github.com/$R/releases/download/tai-ve/BANDOKML.apk"
+          if gh release view tai-ve -R "$R" >/dev/null 2>&1; then
+            gh release edit tai-ve -R "$R" --notes "$NOTES"
+          else
+            gh release create tai-ve -R "$R" --title "Tải về – bản mới nhất" --notes "$NOTES" --target "$GITHUB_SHA" --latest
+          fi
+          gh release upload tai-ve BANDOKML.apk -R "$R" --clobber
+          git tag -f tai-ve && git push -qf origin refs/tags/tai-ve || true
