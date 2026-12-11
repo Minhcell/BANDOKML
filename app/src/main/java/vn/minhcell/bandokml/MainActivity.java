@@ -35,6 +35,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.osmdroid.config.Configuration;
+import org.osmdroid.config.IConfigurationProvider;
 import org.osmdroid.tileprovider.MapTileProviderBasic;
 import org.osmdroid.tileprovider.modules.IArchiveFile;
 import org.osmdroid.tileprovider.modules.OfflineTileProvider;
@@ -111,7 +112,7 @@ public class MainActivity extends Activity {
         dens = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("app", MODE_PRIVATE);
 
-        Configuration cfg = Configuration.getInstance();
+        IConfigurationProvider cfg = Configuration.getInstance();
         cfg.load(getApplicationContext(), prefs);
         cfg.setUserAgentValue(getPackageName());
         File base = new File(getFilesDir(), "osmdroid");

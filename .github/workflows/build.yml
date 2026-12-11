@@ -37,7 +37,7 @@ jobs:
       - name: Báo lỗi build
         if: failure()
         run: |
-          grep -E "\.java:[0-9]+: error:|error: |e: " build.log | head -8 | sed 's/^/::error::/' || true
+          grep -E "\.java:[0-9]+: error:|error: |e: " build.log | head -12 | sed 's/^/::error::/' || true
           awk '/What went wrong/{f=1;n=0} f&&n<8{printf "%s | ", $0; n++}' build.log | head -c 3000 | sed 's/^/::error::/'
           echo
 
